@@ -1,7 +1,7 @@
 import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -75,7 +75,13 @@ def slot_taken_message(booking_date: date, time_slot: str) -> str:
     return f"El horario {time_slot} del {booking_date.isoformat()} ya está reservado. Por favor elige otro horario."
 
 
+def is_past(booking_date: date, time_slot: str) -> bool:
+    return datetime.fromisoformat(f"{booking_date.isoformat()}T{time_slot}") <= datetime.now()
+
+
 def create_booking(data: BookingCreate) -> Booking:
+    if is_past(data.booking_date, data.time_slot):
+        raise SlotUnavailableError("No se pueden agendar citas en fechas u horarios que ya pasaron.")
     with get_db() as connection:
         existing = connection.execute(
             "SELECT 1 FROM bookings WHERE booking_date = ? AND time_slot = ? AND status = 'confirmed'",
@@ -101,7 +107,7 @@ def available_slots(booking_date: date) -> list[str]:
             (booking_date.isoformat(),),
         ).fetchall()
     taken = {row["time_slot"] for row in rows}
-    return [slot for slot in TIME_SLOTS if slot not in taken]
+    return [slot for slot in TIME_SLOTS if slot not in taken and not is_past(booking_date, slot)]
 
 
 @app.get("/", include_in_schema=False)
