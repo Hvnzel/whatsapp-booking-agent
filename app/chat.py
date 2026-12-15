@@ -84,7 +84,7 @@ def extract_date(message: str, today: date) -> date | None:
 
     if "pasado manana" in text:
         return today + timedelta(days=2)
-    if re.search(r"(?<!de la )\bmanana\b", text):
+    if re.search(r"(?<!de la )(?<!por la )(?<!en la )\bmanana\b", text):
         return today + timedelta(days=1)
     if re.search(r"\bhoy\b", text):
         return today
@@ -114,16 +114,17 @@ def extract_time(message: str) -> str | None:
 
     if match := re.search(r"\b(\d{1,2}):(\d{2})\s*(am|pm|a\.m\.|p\.m\.)?", text):
         hour, minutes, meridiem = int(match[1]), int(match[2]), match[3] or ""
-    elif match := re.search(r"\ba las (\d{1,2})\s*(am|pm|a\.m\.|p\.m\.)?", text):
-        hour, meridiem = int(match[1]), match[2] or ""
+    elif match := re.search(r"\ba las (\d{1,2})(?: y (media|cuarto))?\s*(am|pm|a\.m\.|p\.m\.)?", text):
+        hour, meridiem = int(match[1]), match[3] or ""
+        minutes = {"media": 30, "cuarto": 15}.get(match[2], 0)
     elif match := re.search(r"\b(\d{1,2})\s*(am|pm|a\.m\.|p\.m\.)", text):
         hour, meridiem = int(match[1]), match[2]
 
     if hour is None:
         return None
 
-    is_pm = meridiem.startswith("p") or re.search(r"de la (tarde|noche)", text)
-    is_am = meridiem.startswith("a") or "de la manana" in text
+    is_pm = meridiem.startswith("p") or re.search(r"(?:de|por|en) la (?:tarde|noche)", text)
+    is_am = meridiem.startswith("a") or re.search(r"(?:de|por|en) la manana", text)
     if is_pm and hour < 12:
         hour += 12
     elif not is_am and 1 <= hour < 9:

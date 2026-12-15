@@ -63,6 +63,15 @@ def test_invalid_time_slot_is_rejected(client):
     assert response.status_code == 422
 
 
+def test_past_date_is_rejected(client):
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+
+    response = client.post("/bookings", json=booking_payload(booking_date=yesterday))
+
+    assert response.status_code == 400
+    assert client.get("/bookings").json() == []
+
+
 def test_list_bookings_ordered_by_date_and_time(client):
     day_after = (date.today() + timedelta(days=2)).isoformat()
     client.post("/bookings", json=booking_payload(booking_date=day_after, time_slot="09:00"))
@@ -135,6 +144,21 @@ def test_chat_parses_name_and_explicit_date(client):
     assert booking["service"] == "Arreglo de barba"
     assert booking["booking_date"] == tomorrow()
     assert booking["time_slot"] == "09:00"
+
+
+def test_chat_understands_morning_and_half_hours(client):
+    response = client.post(
+        "/chat", json={"message": "Quiero reservar un corte, soy Ana, mañana a las 9 por la mañana"}
+    )
+    assert response.json()["booking"]["booking_date"] == tomorrow()
+    assert response.json()["booking"]["time_slot"] == "09:00"
+
+    response = client.post(
+        "/chat", json={"message": "Quiero reservar un corte, soy Luis, mañana a las 10 y media"}
+    )
+    body = response.json()
+    assert body["booking"] is None
+    assert "10:30 no está disponible" in body["reply"]
 
 
 def test_chat_asks_for_missing_details(client):
