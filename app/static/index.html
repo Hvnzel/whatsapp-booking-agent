@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Barbería · Simulador de reservas WhatsApp</title>
+  <style>
+    :root {
+      --bg: #07070a;
+      --panel: #111116;
+      --panel-2: #18181f;
+      --border: #2a2a33;
+      --metal: #9a9aa6;
+      --metal-light: #c9c9d3;
+      --text: #ececf1;
+      --purple: #8b5cf6;
+      --purple-dark: #5b21b6;
+      --purple-soft: rgba(139, 92, 246, 0.14);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--text);
+      background: radial-gradient(circle at 15% 0%, #1b1030 0%, var(--bg) 45%) fixed;
+    }
+    header.top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 28px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(90deg, #0d0d12, #15101f);
+    }
+    header.top h1 { margin: 0; font-size: 1.2rem; letter-spacing: 0.04em; }
+    header.top h1 span {
+      background: linear-gradient(90deg, var(--metal-light), var(--purple));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    header.top p { margin: 0; color: var(--metal); font-size: 0.85rem; }
+    main {
+      display: grid;
+      grid-template-columns: minmax(320px, 420px) 1fr;
+      gap: 24px;
+      padding: 24px 28px;
+      height: calc(100vh - 70px);
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+    }
+    /* Chat */
+    .chat-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 16px;
+      background: linear-gradient(90deg, var(--purple-dark), #2e1065);
+    }
+    .avatar {
+      width: 40px; height: 40px;
+      border-radius: 50%;
+      display: grid; place-items: center;
+      background: linear-gradient(135deg, var(--metal-light), var(--metal));
+      color: #111; font-size: 1.2rem;
+    }
+    .chat-header strong { display: block; }
+    .chat-header small { color: #d6ccf5; }
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background:
+        radial-gradient(circle at 1px 1px, rgba(255,255,255,0.035) 1px, transparent 0) 0 0 / 18px 18px,
+        #0b0b0f;
+    }
+    .bubble {
+      max-width: 82%;
+      padding: 8px 12px 18px;
+      border-radius: 12px;
+      line-height: 1.4;
+      font-size: 0.92rem;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+      position: relative;
+    }
+    .bubble time {
+      position: absolute;
+      right: 10px; bottom: 4px;
+      font-size: 0.68rem;
+      color: rgba(255, 255, 255, 0.55);
+    }
+    .bubble.user {
+      align-self: flex-end;
+      background: linear-gradient(135deg, var(--purple), var(--purple-dark));
+      border-bottom-right-radius: 4px;
+    }
+    .bubble.bot {
+      align-self: flex-start;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+    }
+    .bubble.typing { color: var(--metal); font-style: italic; padding-bottom: 8px; }
+    .suggestions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 10px 12px 0;
+      background: var(--panel);
+    }
+    .suggestions button {
+      border: 1px solid var(--border);
+      background: var(--purple-soft);
+      color: var(--metal-light);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+    .suggestions button:hover { border-color: var(--purple); color: #fff; }
+    form.composer {
+      display: flex;
+      gap: 8px;
+      padding: 12px;
+      background: var(--panel);
+    }
+    form.composer input {
+      flex: 1;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 11px 16px;
+      font-size: 0.92rem;
+      outline: none;
+    }
+    form.composer input:focus { border-color: var(--purple); }
+    form.composer button {
+      width: 44px; height: 44px;
+      border: none;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--purple), var(--purple-dark));
+      color: #fff;
+      font-size: 1.1rem;
+      cursor: pointer;
+    }
+    form.composer button:disabled { opacity: 0.5; cursor: wait; }
+    /* Bookings */
+    .bookings-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--border);
+    }
+    .bookings-header h2 { margin: 0; font-size: 1.05rem; }
+    .live {
+      display: flex; align-items: center; gap: 8px;
+      color: var(--metal); font-size: 0.8rem;
+    }
+    .live::before {
+      content: "";
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--purple);
+      box-shadow: 0 0 0 0 rgba(139, 92, 246, 0.7);
+      animation: pulse 1.8s infinite;
+    }
+    @keyframes pulse {
+      70% { box-shadow: 0 0 0 8px rgba(139, 92, 246, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(139, 92, 246, 0); }
+    }
+    .table-wrap { flex: 1; overflow: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { padding: 12px 22px; text-align: left; }
+    th {
+      position: sticky; top: 0;
+      background: var(--panel-2);
+      color: var(--metal);
+      font-weight: 600;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    tbody tr { border-bottom: 1px solid var(--border); }
+    tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
+    tbody tr.new { animation: highlight 2.5s ease-out; }
+    @keyframes highlight { from { background: rgba(139, 92, 246, 0.3); } to { background: transparent; } }
+    .status {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      background: var(--purple-soft);
+      color: #c4b5fd;
+      border: 1px solid rgba(139, 92, 246, 0.35);
+    }
+    .empty { padding: 40px 22px; text-align: center; color: var(--metal); }
+    @media (max-width: 860px) {
+      main { grid-template-columns: 1fr; height: auto; }
+      .panel.chat { height: 75vh; }
+      .panel.bookings { min-height: 50vh; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <h1>💈 <span>Barbería</span> · Agente de reservas</h1>
+    <p>Simulador de WhatsApp</p>
+  </header>
+
+  <main>
+    <section class="panel chat">
+      <div class="chat-header">
+        <div class="avatar">✂</div>
+        <div>
+          <strong>Asistente de la Barbería</strong>
+          <small>en línea</small>
+        </div>
+      </div>
+      <div class="messages" id="messages"></div>
+      <div class="suggestions" id="suggestions">
+        <button type="button">¿Qué horarios hay libres hoy?</button>
+        <button type="button">¿Hay disponibilidad mañana?</button>
+        <button type="button">Quiero agendar un corte, me llamo Juan, mañana a las 10:00</button>
+      </div>
+      <form class="composer" id="composer" autocomplete="off">
+        <input id="input" type="text" placeholder="Escribe un mensaje" maxlength="500" required />
+        <button id="send" type="submit" aria-label="Enviar">➤</button>
+      </form>
+    </section>
+
+    <section class="panel bookings">
+      <div class="bookings-header">
+        <h2>Citas agendadas</h2>
+        <span class="live" id="live">En vivo</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Cliente</th>
+              <th>Servicio</th>
+              <th>Fecha</th>
+              <th>Hora</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody id="bookings"></tbody>
+        </table>
+        <div class="empty" id="empty" hidden>Aún no hay citas agendadas.</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const messagesEl = document.getElementById("messages");
+    const form = document.getElementById("composer");
+    const input = document.getElementById("input");
+    const sendBtn = document.getElementById("send");
+    const tbody = document.getElementById("bookings");
+    const emptyEl = document.getElementById("empty");
+    const liveEl = document.getElementById("live");
+    const knownIds = new Set();
+    let firstLoad = true;
+
+    const now = () => new Date().toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+
+    function addBubble(text, who, extraClass) {
+      const bubble = document.createElement("div");
+      bubble.className = `bubble ${who}${extraClass ? " " + extraClass : ""}`;
+      bubble.textContent = text;
+      if (!extraClass) {
+        const time = document.createElement("time");
+        time.textContent = now();
+        bubble.appendChild(time);
+      }
+      messagesEl.appendChild(bubble);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      return bubble;
+    }
+
+    async function sendMessage(text) {
+      addBubble(text, "user");
+      sendBtn.disabled = true;
+      const typing = addBubble("escribiendo…", "bot", "typing");
+      try {
+        const response = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: text }),
+        });
+        const data = await response.json();
+        typing.remove();
+        addBubble(response.ok ? data.reply : "Ocurrió un error procesando tu mensaje.", "bot");
+        if (data.booking) loadBookings();
+      } catch (error) {
+        typing.remove();
+        addBubble("No pude conectar con el servidor. Intenta de nuevo.", "bot");
+      } finally {
+        sendBtn.disabled = false;
+        input.focus();
+      }
+    }
+
+    function cell(text) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      return td;
+    }
+
+    async function loadBookings() {
+      try {
+        const response = await fetch("/bookings");
+        if (!response.ok) throw new Error(response.statusText);
+        const bookings = await response.json();
+        tbody.replaceChildren();
+        for (const booking of bookings) {
+          const row = document.createElement("tr");
+          if (!firstLoad && !knownIds.has(booking.id)) row.className = "new";
+          knownIds.add(booking.id);
+          const statusCell = document.createElement("td");
+          const status = document.createElement("span");
+          status.className = "status";
+          status.textContent = booking.status === "confirmed" ? "Confirmada" : booking.status;
+          statusCell.appendChild(status);
+          row.append(
+            cell(booking.id),
+            cell(booking.client_name),
+            cell(booking.service),
+            cell(booking.booking_date),
+            cell(booking.time_slot),
+            statusCell,
+          );
+          tbody.appendChild(row);
+        }
+        emptyEl.hidden = bookings.length > 0;
+        liveEl.textContent = `En vivo · ${now()}`;
+        firstLoad = false;
+      } catch (error) {
+        liveEl.textContent = "Sin conexión";
+      }
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      sendMessage(text);
+    });
+
+    document.getElementById("suggestions").addEventListener("click", (event) => {
+      if (event.target.tagName === "BUTTON" && !sendBtn.disabled) sendMessage(event.target.textContent);
+    });
+
+    addBubble("¡Hola! 💈 Soy el asistente de la barbería. Pregúntame por horarios disponibles o agenda tu cita indicando nombre, servicio, fecha y hora.", "bot");
+    loadBookings();
+    setInterval(loadBookings, 3000);
+  </script>
+</body>
+</html>
