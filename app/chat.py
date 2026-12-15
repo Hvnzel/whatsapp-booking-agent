@@ -123,8 +123,11 @@ def extract_time(message: str) -> str | None:
     if hour is None:
         return None
 
-    is_pm = meridiem.startswith("p") or re.search(r"(?:de|por|en) la (?:tarde|noche)", text)
-    is_am = meridiem.startswith("a") or re.search(r"(?:de|por|en) la manana", text)
+    if meridiem:
+        is_pm, is_am = meridiem.startswith("p"), meridiem.startswith("a")
+    else:
+        is_pm = bool(re.search(r"(?:de|por|en) la (?:tarde|noche)", text))
+        is_am = bool(re.search(r"(?:de|por|en) la manana", text))
     if is_pm and hour < 12:
         hour += 12
     elif not is_am and 1 <= hour < 9:

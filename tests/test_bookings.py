@@ -160,6 +160,11 @@ def test_chat_understands_morning_and_half_hours(client):
     assert body["booking"] is None
     assert "10:30 no está disponible" in body["reply"]
 
+    response = client.post(
+        "/chat", json={"message": "Quiero reservar barba, soy Eva, mañana a las 11 am porque trabajo por la tarde"}
+    )
+    assert response.json()["booking"]["time_slot"] == "11:00"
+
 
 def test_chat_asks_for_missing_details(client):
     response = client.post("/chat", json={"message": "Quiero agendar una cita"})
