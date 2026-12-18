@@ -343,22 +343,27 @@
     async function sendMessage(text) {
       addBubble(text, "user");
       sendBtn.disabled = true;
+      newChatBtn.disabled = true;
+      const requestSessionId = sessionId;
       const typing = addBubble("escribiendo…", "bot", "typing");
       try {
         const response = await fetch("/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text, session_id: sessionId }),
+          body: JSON.stringify({ message: text, session_id: requestSessionId }),
         });
         const data = await response.json();
+        if (response.ok && data.action === "create_booking" && data.booking) loadBookings();
+        if (requestSessionId !== sessionId) return;
         typing.remove();
         addBubble(response.ok ? data.reply : "Ocurrió un error procesando tu mensaje.", "bot");
-        if (response.ok && data.action === "create_booking" && data.booking) loadBookings();
       } catch (error) {
+        if (requestSessionId !== sessionId) return;
         typing.remove();
         addBubble("No pude conectar con el servidor. Intenta de nuevo.", "bot");
       } finally {
         sendBtn.disabled = false;
+        newChatBtn.disabled = false;
         input.focus();
       }
     }
