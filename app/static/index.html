@@ -298,11 +298,24 @@
       return `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     }
 
+    function storeSessionId(id) {
+      try {
+        localStorage.setItem(SESSION_KEY, id);
+      } catch (error) {
+        // Almacenamiento bloqueado: la sesión vive solo mientras la página esté abierta.
+      }
+    }
+
     function getSessionId() {
-      let id = localStorage.getItem(SESSION_KEY);
+      let id = null;
+      try {
+        id = localStorage.getItem(SESSION_KEY);
+      } catch (error) {
+        id = null;
+      }
       if (!id) {
         id = generateSessionId();
-        localStorage.setItem(SESSION_KEY, id);
+        storeSessionId(id);
       }
       return id;
     }
@@ -423,7 +436,7 @@
         // Aunque falle el borrado, se inicia una sesión nueva.
       }
       sessionId = generateSessionId();
-      localStorage.setItem(SESSION_KEY, sessionId);
+      storeSessionId(sessionId);
       messagesEl.replaceChildren();
       addBubble(WELCOME, "bot");
       newChatBtn.disabled = false;
