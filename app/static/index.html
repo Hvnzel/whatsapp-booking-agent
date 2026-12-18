@@ -74,6 +74,18 @@
     }
     .chat-header strong { display: block; }
     .chat-header small { color: #d6ccf5; }
+    .chat-header .new-chat {
+      margin-left: auto;
+      border: 1px solid rgba(201, 201, 211, 0.35);
+      background: rgba(7, 7, 10, 0.25);
+      color: var(--metal-light);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 0.75rem;
+      cursor: pointer;
+    }
+    .chat-header .new-chat:hover { border-color: var(--metal-light); color: #fff; }
+    .chat-header .new-chat:disabled { opacity: 0.5; cursor: wait; }
     .messages {
       flex: 1;
       overflow-y: auto;
@@ -229,12 +241,13 @@
           <strong>Asistente de la Barbería</strong>
           <small>en línea</small>
         </div>
+        <button type="button" class="new-chat" id="new-chat" title="Borra el historial y empieza de cero">Nueva conversación</button>
       </div>
       <div class="messages" id="messages"></div>
       <div class="suggestions" id="suggestions">
         <button type="button">¿Qué horarios hay libres hoy?</button>
         <button type="button">¿Hay disponibilidad mañana?</button>
-        <button type="button">Quiero agendar un corte, me llamo Juan, mañana a las 10:00</button>
+        <button type="button">Quiero agendar un corte y barba</button>
       </div>
       <form class="composer" id="composer" autocomplete="off">
         <input id="input" type="text" placeholder="Escribe un mensaje" maxlength="500" required />
@@ -274,18 +287,39 @@
     const tbody = document.getElementById("bookings");
     const emptyEl = document.getElementById("empty");
     const liveEl = document.getElementById("live");
+    const newChatBtn = document.getElementById("new-chat");
     const knownIds = new Set();
     let firstLoad = true;
+    const SESSION_KEY = "barberia_session_id";
+    const WELCOME = "¡Hola! 💈 Soy el asistente de la barbería. Pregúntame por horarios disponibles o agenda tu cita; te iré pidiendo los datos que falten.";
+
+    function generateSessionId() {
+      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+      return `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+
+    function getSessionId() {
+      let id = localStorage.getItem(SESSION_KEY);
+      if (!id) {
+        id = generateSessionId();
+        localStorage.setItem(SESSION_KEY, id);
+      }
+      return id;
+    }
+
+    let sessionId = getSessionId();
 
     const now = () => new Date().toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
 
-    function addBubble(text, who, extraClass) {
+    function addBubble(text, who, extraClass, timestamp) {
       const bubble = document.createElement("div");
       bubble.className = `bubble ${who}${extraClass ? " " + extraClass : ""}`;
       bubble.textContent = text;
       if (!extraClass) {
         const time = document.createElement("time");
-        time.textContent = now();
+        time.textContent = timestamp
+          ? new Date(timestamp).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })
+          : now();
         bubble.appendChild(time);
       }
       messagesEl.appendChild(bubble);
@@ -301,12 +335,12 @@
         const response = await fetch("/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text }),
+          body: JSON.stringify({ message: text, session_id: sessionId }),
         });
         const data = await response.json();
         typing.remove();
         addBubble(response.ok ? data.reply : "Ocurrió un error procesando tu mensaje.", "bot");
-        if (data.booking) loadBookings();
+        if (response.ok && data.action === "create_booking" && data.booking) loadBookings();
       } catch (error) {
         typing.remove();
         addBubble("No pude conectar con el servidor. Intenta de nuevo.", "bot");
@@ -367,7 +401,36 @@
       if (event.target.tagName === "BUTTON" && !sendBtn.disabled) sendMessage(event.target.textContent);
     });
 
-    addBubble("¡Hola! 💈 Soy el asistente de la barbería. Pregúntame por horarios disponibles o agenda tu cita indicando nombre, servicio, fecha y hora.", "bot");
+    async function loadHistory() {
+      addBubble(WELCOME, "bot");
+      try {
+        const response = await fetch(`/chat/${encodeURIComponent(sessionId)}`);
+        if (!response.ok) return;
+        const data = await response.json();
+        for (const message of data.messages) {
+          addBubble(message.content, message.role === "user" ? "user" : "bot", "", message.created_at);
+        }
+      } catch (error) {
+        // Sin historial previo: se muestra solo el saludo.
+      }
+    }
+
+    newChatBtn.addEventListener("click", async () => {
+      newChatBtn.disabled = true;
+      try {
+        await fetch(`/chat/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+      } catch (error) {
+        // Aunque falle el borrado, se inicia una sesión nueva.
+      }
+      sessionId = generateSessionId();
+      localStorage.setItem(SESSION_KEY, sessionId);
+      messagesEl.replaceChildren();
+      addBubble(WELCOME, "bot");
+      newChatBtn.disabled = false;
+      input.focus();
+    });
+
+    loadHistory();
     loadBookings();
     setInterval(loadBookings, 3000);
   </script>
