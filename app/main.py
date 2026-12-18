@@ -1,15 +1,31 @@
 import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
-from app.chat import SERVICES, TIME_SLOTS, detect_intent, extract_date, parse_booking_request
-from app.database import get_db, init_db
+from app.chat import (
+    SERVICES,
+    TIME_SLOTS,
+    describe_date,
+    is_past,
+    match_service,
+    normalize_time_slot,
+    parse_date,
+)
+from app.database import (
+    clear_chat_history,
+    get_booked_slots,
+    get_db,
+    get_recent_messages,
+    init_db,
+    save_chat_message,
+)
+from app.llm_agent import AgentDecision, DaySchedule, LLMError, ask_agent
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -62,21 +78,43 @@ class Booking(BaseModel):
 
 
 class ChatMessage(BaseModel):
-    message: str = Field(min_length=1)
+    message: str = Field(min_length=1, max_length=2000)
+    session_id: str = Field(default="default", min_length=1, max_length=100)
+
+    @field_validator("message", "session_id")
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("no puede estar vacío")
+        return value
 
 
 class ChatResponse(BaseModel):
     reply: str
-    intent: str
+    action: str
+    session_id: str
     booking: Booking | None = None
+
+
+class ChatHistoryItem(BaseModel):
+    role: str
+    content: str
+    created_at: str
+
+
+class ChatHistory(BaseModel):
+    session_id: str
+    messages: list[ChatHistoryItem]
+
+
+class ChatCleared(BaseModel):
+    session_id: str
+    deleted: int
 
 
 def slot_taken_message(booking_date: date, time_slot: str) -> str:
     return f"El horario {time_slot} del {booking_date.isoformat()} ya está reservado. Por favor elige otro horario."
-
-
-def is_past(booking_date: date, time_slot: str) -> bool:
-    return datetime.fromisoformat(f"{booking_date.isoformat()}T{time_slot}") <= datetime.now()
 
 
 def create_booking(data: BookingCreate) -> Booking:
@@ -101,13 +139,26 @@ def create_booking(data: BookingCreate) -> Booking:
 
 
 def available_slots(booking_date: date) -> list[str]:
-    with get_db() as connection:
-        rows = connection.execute(
-            "SELECT time_slot FROM bookings WHERE booking_date = ? AND status = 'confirmed'",
-            (booking_date.isoformat(),),
-        ).fetchall()
-    taken = {row["time_slot"] for row in rows}
+    taken = get_booked_slots(booking_date.isoformat())
     return [slot for slot in TIME_SLOTS if slot not in taken and not is_past(booking_date, slot)]
+
+
+SCHEDULE_DAYS = 7
+
+
+def upcoming_schedule(today: date, days: int = SCHEDULE_DAYS) -> list[DaySchedule]:
+    schedule = []
+    for offset in range(days):
+        day = today + timedelta(days=offset)
+        taken = get_booked_slots(day.isoformat())
+        schedule.append(
+            DaySchedule(
+                day=day,
+                free=[slot for slot in TIME_SLOTS if slot not in taken and not is_past(day, slot)],
+                taken=sorted(taken),
+            )
+        )
+    return schedule
 
 
 @app.get("/", include_in_schema=False)
@@ -137,74 +188,97 @@ def add_booking(data: BookingCreate) -> Booking:
 
 def _format_slots(booking_date: date, slots: list[str]) -> str:
     if not slots:
-        return f"Lo siento, no quedan horarios libres para el {booking_date.isoformat()}. ¿Quieres probar otro día?"
-    return f"Horarios libres para el {booking_date.isoformat()}: {', '.join(slots)}."
+        return f"Lo siento, no quedan horarios libres para el {describe_date(booking_date)}. ¿Quieres probar otro día?"
+    return f"Horarios libres para el {describe_date(booking_date)}: {', '.join(slots)}."
 
 
-HELP_MESSAGE = (
-    "Puedo ayudarte a consultar horarios o agendar una cita. Ejemplos:\n"
-    "• \"¿Qué horarios tienen libres mañana?\"\n"
-    "• \"Quiero agendar un corte, me llamo Juan, mañana a las 10:00\"\n"
-    f"Servicios: {', '.join(dict.fromkeys(SERVICES.values()))}."
-)
+FIELD_LABELS = {
+    "client_name": "tu nombre",
+    "service": "el servicio",
+    "booking_date": "la fecha",
+    "time_slot": "la hora",
+}
+
+
+def _join_labels(labels: list[str]) -> str:
+    return labels[0] if len(labels) == 1 else f"{', '.join(labels[:-1])} y {labels[-1]}"
+
+
+def handle_check_availability(decision: AgentDecision) -> str:
+    today = date.today()
+    booking_date = parse_date(decision.booking_date) or today
+    if booking_date < today:
+        return f"El {describe_date(booking_date)} ya pasó. " + _format_slots(today, available_slots(today))
+    slots = available_slots(booking_date)
+    reply = _format_slots(booking_date, slots)
+    return f"{reply} ¿Cuál prefieres?" if slots else reply
+
+
+def handle_create_booking(decision: AgentDecision) -> tuple[str, Booking | None]:
+    client_name = decision.client_name
+    service = match_service(decision.service)
+    booking_date = parse_date(decision.booking_date)
+    time_slot = normalize_time_slot(decision.time_slot)
+
+    values = {"client_name": client_name, "service": service, "booking_date": booking_date, "time_slot": time_slot}
+    missing = [FIELD_LABELS[field] for field, value in values.items() if value is None]
+    if missing:
+        reply = f"¡Con gusto agendo tu cita! Solo me falta {_join_labels(missing)}."
+        if decision.service and service is None:
+            reply += f" Los servicios disponibles son: {', '.join(SERVICES)}."
+        if booking_date and time_slot is None and booking_date >= date.today():
+            reply += " " + _format_slots(booking_date, available_slots(booking_date))
+        return reply, None
+
+    if time_slot not in TIME_SLOTS:
+        return (
+            f"El horario {time_slot} no es válido: atendemos con citas de 1 hora en punto, "
+            f"de {TIME_SLOTS[0]} a {TIME_SLOTS[-1]}. " + _format_slots(booking_date, available_slots(booking_date)),
+            None,
+        )
+
+    try:
+        booking = create_booking(
+            BookingCreate(client_name=client_name, service=service, booking_date=booking_date, time_slot=time_slot)
+        )
+    except SlotUnavailableError as error:
+        alternative_date = max(booking_date, date.today())
+        return f"{error} " + _format_slots(alternative_date, available_slots(alternative_date)), None
+
+    return (
+        f"✅ ¡Listo, {booking.client_name}! Tu cita de {booking.service} quedó confirmada "
+        f"para el {describe_date(booking.booking_date)} a las {booking.time_slot}. ¡Te esperamos!",
+        booking,
+    )
 
 
 @app.post("/chat", response_model=ChatResponse)
 def chat(payload: ChatMessage) -> ChatResponse:
-    today = date.today()
-    message = payload.message
-    intent = detect_intent(message)
+    session_id = payload.session_id
+    save_chat_message(session_id, "user", payload.message)
 
-    if intent == "availability":
-        booking_date = extract_date(message, today) or today
-        return ChatResponse(intent=intent, reply=_format_slots(booking_date, available_slots(booking_date)))
+    try:
+        decision = ask_agent(get_recent_messages(session_id), upcoming_schedule(date.today()))
+    except LLMError as error:
+        return ChatResponse(action="error", session_id=session_id, reply=str(error))
 
-    if intent == "booking":
-        request = parse_booking_request(message, today)
-        missing = request.missing_fields()
-        if missing:
-            return ChatResponse(
-                intent=intent,
-                reply=(
-                    f"¡Con gusto agendo tu cita! Me falta {', '.join(missing)}. "
-                    "Envíame todo en un mensaje, por ejemplo: "
-                    "\"Quiero agendar un corte, me llamo Juan, mañana a las 10:00\"."
-                ),
-            )
-        if request.booking_date < today:
-            return ChatResponse(intent=intent, reply="No puedo agendar citas en fechas pasadas. ¿Qué otro día te sirve?")
-        if request.time_slot not in TIME_SLOTS:
-            return ChatResponse(
-                intent=intent,
-                reply=(
-                    f"El horario {request.time_slot} no está disponible (atendemos con citas de {TIME_SLOTS[0]} a {TIME_SLOTS[-1]}, cada hora). "
-                    + _format_slots(request.booking_date, available_slots(request.booking_date))
-                ),
-            )
-        try:
-            booking = create_booking(
-                BookingCreate(
-                    client_name=request.client_name,
-                    service=request.service,
-                    booking_date=request.booking_date,
-                    time_slot=request.time_slot,
-                )
-            )
-        except SlotUnavailableError as error:
-            return ChatResponse(
-                intent=intent,
-                reply=f"{error} " + _format_slots(request.booking_date, available_slots(request.booking_date)),
-            )
-        return ChatResponse(
-            intent=intent,
-            booking=booking,
-            reply=(
-                f"✅ ¡Listo, {booking.client_name}! Tu cita de {booking.service} quedó confirmada "
-                f"para el {booking.booking_date.isoformat()} a las {booking.time_slot}. ¡Te esperamos!"
-            ),
-        )
+    booking = None
+    if decision.action == "check_availability":
+        reply = handle_check_availability(decision)
+    elif decision.action == "create_booking":
+        reply, booking = handle_create_booking(decision)
+    else:
+        reply = decision.reply or "¿En qué te puedo ayudar? Puedo consultar horarios o agendar tu cita."
 
-    if intent == "greeting":
-        return ChatResponse(intent=intent, reply=f"¡Hola! 💈 Bienvenido a la barbería. {HELP_MESSAGE}")
+    save_chat_message(session_id, "assistant", reply)
+    return ChatResponse(action=decision.action, session_id=session_id, reply=reply, booking=booking)
 
-    return ChatResponse(intent=intent, reply=f"No te entendí del todo. {HELP_MESSAGE}")
+
+@app.get("/chat/{session_id}", response_model=ChatHistory)
+def chat_history(session_id: str) -> ChatHistory:
+    return ChatHistory(session_id=session_id, messages=get_recent_messages(session_id, limit=100))
+
+
+@app.delete("/chat/{session_id}", response_model=ChatCleared)
+def clear_chat(session_id: str) -> ChatCleared:
+    return ChatCleared(session_id=session_id, deleted=clear_chat_history(session_id))
