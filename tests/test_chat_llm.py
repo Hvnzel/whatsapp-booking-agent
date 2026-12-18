@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from app import llm_agent
-from app.llm_agent import DaySchedule, build_system_prompt
+from app.llm_agent import DaySchedule, ask_agent, build_system_prompt
 
 
 def tomorrow() -> str:
@@ -294,3 +294,21 @@ def test_system_prompt_uses_real_bookings_from_sqlite(client, ollama):
     line = next(line for line in system_prompt.splitlines() if tomorrow() in line)
     assert "ocupados [14:00]" in line
     assert "14:00" not in line.split("ocupados")[0]
+
+
+def test_messages_from_previous_days_are_tagged_with_their_date(ollama):
+    ollama.queue(decision("reply", "ok"))
+    history = [
+        {"role": "user", "content": "Quiero cita mañana", "created_at": "2026-12-16T20:00:00"},
+        {"role": "assistant", "content": "¿A qué hora?", "created_at": "2026-12-16T20:00:05"},
+        {"role": "user", "content": "A las 10", "created_at": "2026-12-17T09:00:00"},
+    ]
+
+    ask_agent(history, [], now=datetime(2026, 12, 17, 9, 0))
+
+    sent = [m["content"] for m in ollama.requests[-1]["json"]["messages"][1:]]
+    assert sent == [
+        "[mensaje del miércoles 2026-12-16] Quiero cita mañana",
+        "[mensaje del miércoles 2026-12-16] ¿A qué hora?",
+        "A las 10",
+    ]

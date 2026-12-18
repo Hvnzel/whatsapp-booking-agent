@@ -9,7 +9,7 @@ import httpx
 from dotenv import load_dotenv
 from pydantic import BaseModel, ValidationError, field_validator
 
-from app.chat import SERVICES, TIME_SLOTS, describe_date
+from app.chat import SERVICES, TIME_SLOTS, describe_date, parse_date
 
 load_dotenv()
 
@@ -97,7 +97,7 @@ Reglas de horario:
 Agenda real (consultada ahora en la base de datos):
 {agenda}
 
-Para agendar necesitas los 4 datos: nombre del cliente, servicio, fecha y hora. Usa todo el historial de la conversación para recordar los datos que el cliente ya te dio y pide solo los que falten. Convierte expresiones como "mañana" o "el viernes" a fechas YYYY-MM-DD y horas como "3 de la tarde" a HH:MM (24 h).
+Para agendar necesitas los 4 datos: nombre del cliente, servicio, fecha y hora. Usa todo el historial de la conversación para recordar los datos que el cliente ya te dio y pide solo los que falten. Convierte expresiones como "mañana" o "el viernes" a fechas YYYY-MM-DD y horas como "3 de la tarde" a HH:MM (24 h). Si un mensaje empieza con "[mensaje del ...]", se envió ese día: interpreta sus fechas relativas respecto a esa fecha, no a hoy.
 
 Responde SIEMPRE y únicamente con un objeto JSON con esta estructura exacta:
 {RESPONSE_FORMAT}
@@ -122,10 +122,18 @@ def _extract_json(content: str) -> dict:
     return data
 
 
+def _history_content(item: dict[str, str], today: date) -> str:
+    sent_on = parse_date((item.get("created_at") or "")[:10])
+    if sent_on and sent_on != today:
+        return f"[mensaje del {describe_date(sent_on)}] {item['content']}"
+    return item["content"]
+
+
 def ask_agent(history: list[dict[str, str]], schedule: list[DaySchedule], now: datetime | None = None) -> AgentDecision:
     settings = get_settings()
-    messages = [{"role": "system", "content": build_system_prompt(now or datetime.now(), schedule)}]
-    messages += [{"role": item["role"], "content": item["content"]} for item in history]
+    now = now or datetime.now()
+    messages = [{"role": "system", "content": build_system_prompt(now, schedule)}]
+    messages += [{"role": item["role"], "content": _history_content(item, now.date())} for item in history]
     payload = {
         "model": settings.model,
         "messages": messages,
