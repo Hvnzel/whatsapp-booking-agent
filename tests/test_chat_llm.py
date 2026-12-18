@@ -226,6 +226,7 @@ def test_friendly_message_on_timeout(client, ollama):
 
     assert body["action"] == "error"
     assert "tardó demasiado" in body["reply"]
+    assert "ollama serve" in body["reply"]
 
 
 def test_friendly_message_on_invalid_json(client, ollama):
@@ -236,6 +237,7 @@ def test_friendly_message_on_invalid_json(client, ollama):
 
     assert first["action"] == "error" and "no pude entender" in first["reply"]
     assert second["action"] == "error" and "no pude entender" in second["reply"]
+    assert "ollama serve" in first["reply"] and "ollama serve" in second["reply"]
 
 
 def test_delete_chat_clears_only_that_session(client, ollama):

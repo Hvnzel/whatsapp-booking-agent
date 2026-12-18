@@ -131,6 +131,10 @@ def _history_content(item: dict[str, str], today: date) -> str:
 
 def ask_agent(history: list[dict[str, str]], schedule: list[DaySchedule], now: datetime | None = None) -> AgentDecision:
     settings = get_settings()
+    check_hint = (
+        f"Para verificar que Ollama esté encendido, ejecuta `ollama serve` (o abre la app de Ollama) "
+        f"y comprueba que responda en {settings.base_url}."
+    )
     now = now or datetime.now()
     messages = [{"role": "system", "content": build_system_prompt(now, schedule)}]
     messages += [{"role": item["role"], "content": _history_content(item, now.date())} for item in history]
@@ -153,13 +157,13 @@ def ask_agent(history: list[dict[str, str]], schedule: list[DaySchedule], now: d
         raise LLMError(
             f"⏳ El asistente (Ollama, modelo {settings.model}) tardó demasiado en responder. "
             "Intenta de nuevo en un momento; si persiste, revisa que el equipo no esté saturado "
-            "o aumenta OLLAMA_TIMEOUT en el archivo .env."
+            f"o aumenta OLLAMA_TIMEOUT en el archivo .env. {check_hint}"
         ) from error
     except httpx.HTTPStatusError as error:
         raise LLMError(
             f"⚠️ Ollama respondió con un error ({error.response.status_code}). "
             f"Verifica que el modelo esté descargado con `ollama pull {settings.model}` "
-            "y que OLLAMA_MODEL en tu .env sea correcto."
+            f"y que OLLAMA_MODEL en tu .env sea correcto. {check_hint}"
         ) from error
     except (httpx.HTTPError, OSError) as error:
         raise LLMError(
@@ -175,5 +179,6 @@ def ask_agent(history: list[dict[str, str]], schedule: list[DaySchedule], now: d
     except (ValueError, KeyError, TypeError, ValidationError) as error:
         raise LLMError(
             "🤔 El asistente devolvió una respuesta que no pude entender. "
-            "¿Puedes repetir tu mensaje? Si sigue pasando, prueba con otro modelo en OLLAMA_MODEL."
+            "¿Puedes repetir tu mensaje? Si sigue pasando, prueba con otro modelo en OLLAMA_MODEL. "
+            f"{check_hint}"
         ) from error
