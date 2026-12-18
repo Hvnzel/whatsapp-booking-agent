@@ -4,6 +4,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 
+from dotenv import load_dotenv
+
+load_dotenv()
+
 DATABASE_PATH = os.getenv("DATABASE_PATH", "booking.db")
 
 BOOKING_COLUMNS = {"id", "client_name", "service", "booking_date", "time_slot", "status"}
