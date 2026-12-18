@@ -314,3 +314,13 @@ def test_messages_from_previous_days_are_tagged_with_their_date(ollama):
         "[mensaje del miércoles 2026-12-16] ¿A qué hora?",
         "A las 10",
     ]
+
+
+def test_error_messages_hide_credentials_in_ollama_url(client, ollama, monkeypatch):
+    monkeypatch.setenv("OLLAMA_BASE_URL", "https://usuario:secreto@ollama.test:11434")
+    ollama.queue(httpx.ConnectError("refused"), httpx.ReadTimeout("timeout"))
+
+    for _ in range(2):
+        reply = chat(client, "Hola")["reply"]
+        assert "secreto" not in reply and "usuario" not in reply
+        assert "https://ollama.test:11434" in reply

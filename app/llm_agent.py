@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from dotenv import load_dotenv
@@ -35,6 +36,12 @@ def get_settings() -> OllamaSettings:
         model=os.getenv("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL),
         timeout=timeout,
     )
+
+
+def public_url(url: str) -> str:
+    parts = urlsplit(url)
+    host = parts.netloc.rpartition("@")[2]
+    return urlunsplit(parts._replace(netloc=host))
 
 
 class AgentDecision(BaseModel):
@@ -133,7 +140,7 @@ def ask_agent(history: list[dict[str, str]], schedule: list[DaySchedule], now: d
     settings = get_settings()
     check_hint = (
         f"Para verificar que Ollama esté encendido, ejecuta `ollama serve` (o abre la app de Ollama) "
-        f"y comprueba que responda en {settings.base_url}."
+        f"y comprueba que responda en {public_url(settings.base_url)}."
     )
     now = now or datetime.now()
     messages = [{"role": "system", "content": build_system_prompt(now, schedule)}]
@@ -167,7 +174,7 @@ def ask_agent(history: list[dict[str, str]], schedule: list[DaySchedule], now: d
         ) from error
     except (httpx.HTTPError, OSError) as error:
         raise LLMError(
-            f"🔌 No pude conectarme con el asistente de IA (Ollama) en {settings.base_url}. "
+            f"🔌 No pude conectarme con el asistente de IA (Ollama) en {public_url(settings.base_url)}. "
             "Verifica que Ollama esté encendido (ejecuta `ollama serve` o abre la app de Ollama), "
             f"que el modelo esté disponible con `ollama pull {settings.model}` y que OLLAMA_BASE_URL "
             "en tu .env sea correcta."
