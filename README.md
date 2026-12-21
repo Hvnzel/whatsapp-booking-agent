@@ -2,6 +2,10 @@
 
 Agente de reservas por WhatsApp construido con **Python 3.12** y **FastAPI**. Expone una API HTTP que servirá de backend para recibir mensajes de WhatsApp y gestionar citas/reservas, persistiendo los datos en **SQLite**. Las conversaciones las interpreta un **LLM local vía [Ollama](https://ollama.com)** con memoria por sesión; el backend valida cada reserva antes de guardarla.
 
+## Demo
+
+![Demo del asistente de reservas con Ollama (Gemma 4)](docs/demo-chat.png)
+
 ## Estructura
 
 ```
